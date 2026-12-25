@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+# 可以重新生成：原始数据、运行记录、MLflow
+data/raw/
+store/
+mlruns/

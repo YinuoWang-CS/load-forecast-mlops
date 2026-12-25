@@ -1,0 +1,17 @@
+# 第一次部署时运行一次：模拟 2020 年上半年，生成预测记录和第一批模型。已经有数据就什么都不做
+apiVersion: batch/v1
+kind: Job
+metadata: { name: prepare }
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      containers:
+        - name: prepare
+          image: load-forecast
+          command: ["sh", "-c", "[ -f /store/ops.db ] || python -m forecast.simulate --demo"]
+          resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 2Gi } }
+          volumeMounts: [{ name: store, mountPath: /store }]
+      volumes: [{ name: store, persistentVolumeClaim: { claimName: store } }]

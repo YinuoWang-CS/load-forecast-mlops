@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api }
+spec:
+  replicas: 2
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }       # 更新时先启动新的，准备好了再关旧的，不中断服务
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata:
+      labels: { app: api }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8000" }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      containers:
+        - name: api
+          image: load-forecast
+          ports: [{ containerPort: 8000 }]
+          # 三种检查，问的问题不一样：
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 3, failureThreshold: 30 }    # 启动完了吗？完成之前不做下面两种检查
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 5 }                         # 有模型了吗？没有就先不要把请求发过来
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 10 }                        # 还活着吗？死了就重启
+          # 关掉旧容器之前先等 5 秒：集群需要一点时间，才会停止把新请求发给它。
+          # 实际测过：每秒 20 个请求时更新，不等的话 1501 个请求失败 12 个，等 5 秒就 1 个也不失败
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: store, mountPath: /store }]
+      volumes: [{ name: store, persistentVolumeClaim: { claimName: store } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api }
+spec:
+  selector: { app: api }
+  ports: [{ port: 80, targetPort: 8000 }]
+---
+# 请求多了自动加机器，最多 6 个
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: api }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]

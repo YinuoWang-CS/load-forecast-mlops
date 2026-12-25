@@ -1,0 +1,23 @@
+# 每天早上 8 点（瑞士时间）运行一次：打分、监控、需要时重训、预测明天
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: daily }
+spec:
+  schedule: "0 8 * * *"
+  timeZone: Europe/Zurich
+  concurrencyPolicy: Forbid                 # 上一次还没结束，就不开始新的
+  startingDeadlineSeconds: 3600             # 集群 8 点刚好在重启？1 小时内都可以补上
+  jobTemplate:
+    spec:
+      backoffLimit: 2                       # 失败了自动重试。同一天运行两次，结果也一样，所以可以放心重试
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+          containers:
+            - name: daily
+              image: load-forecast
+              command: [python, -m, forecast.pipeline, --next]
+              resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 2Gi } }
+              volumeMounts: [{ name: store, mountPath: /store }]
+          volumes: [{ name: store, persistentVolumeClaim: { claimName: store } }]

@@ -1,0 +1,8 @@
+# 保存预测记录和模型的硬盘。容器删掉重建，数据还在
+# ReadWriteOnce：只能被一台机器使用。要分布到多台机器时，把 SQLite 换成 Postgres，把模型文件放到 S3
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: store }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }

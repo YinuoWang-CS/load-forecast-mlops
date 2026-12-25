@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: dashboard }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: dashboard } }
+  template:
+    metadata: { labels: { app: dashboard } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      containers:
+        - name: dashboard
+          image: load-forecast
+          command: [streamlit, run, dashboard/app.py, --server.port=8501, --server.address=0.0.0.0, --server.headless=true]
+          ports: [{ containerPort: 8501 }]
+          readinessProbe: { httpGet: { path: /_stcore/health, port: 8501 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: store, mountPath: /store }]
+      volumes: [{ name: store, persistentVolumeClaim: { claimName: store } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: dashboard }
+spec:
+  selector: { app: dashboard }
+  ports: [{ port: 80, targetPort: 8501 }]
