@@ -1,180 +1,192 @@
-# 用电量预测 MLOps
+# Electricity Load Forecasting with MLOps
 
-[![测试](https://github.com/YinuoWang-CS/load-forecast-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/YinuoWang-CS/load-forecast-mlops/actions/workflows/ci.yml)
+English | [中文](README.zh-CN.md)
 
-每天早上 8 点，预测苏黎世全市明天每个小时要用多少电。重点不只是模型，更是上线以后：怎么发现它不准了，发现以后怎么办。
+[![Tests](https://github.com/YinuoWang-CS/load-forecast-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/YinuoWang-CS/load-forecast-mlops/actions/workflows/ci.yml)
 
-![看板：封城第 3 天早上](docs/images/health.png)
+Every morning at 8:00, forecast how much electricity the city of Zurich will use in each hour of tomorrow. The point is not only the model. It is what happens after go-live: how to notice that the model is no longer accurate, and what to do then.
 
-## 解决什么问题
+![Dashboard: day 3 of the lockdown](docs/images/health.png)
 
-电很难大量储存，供电公司要提前一天买好明天的电。买少了要临时高价补，买多了要低价卖掉，所以要知道明天每小时大概用多少。
+*The dashboard on 18 March 2020: an alarm, with a button that turns on the emergency correction. The interface is in Chinese.*
 
-训练一个模型不难，难的是让它一直有用。2020 年 3 月 16 日瑞士封城，工厂和办公室停工，模型的误差几天内从 2% 变成 7%。模型自己不会知道出事了。这个项目用苏黎世 2015 到 2022 年的真实数据，把「上线后的 32 个月」完整地跑了一遍。
+## The problem
 
-## 结果
+Electricity is hard to store in large amounts, so a supplier buys tomorrow's power a day ahead. Buy too little and you pay a high price at the last minute. Buy too much and you sell it cheaply. So you need to know roughly how much will be used in each hour.
 
-### 1. 预测准不准
+Training a model is not hard. Keeping it useful is. Switzerland went into lockdown on 16 March 2020, factories and offices stopped, and within days the model's error went from 2% to 7%. A model cannot know by itself that something has happened. This project uses real Zurich data from 2015 to 2022 and plays out "32 months after go-live" from start to end.
 
-2019 年全年，每天早上 8 点预测第二天 24 小时，只用当时已经知道的数据：
+## Results
 
-| 模型 | 平均误差（MAPE） | 大错误（RMSE，兆瓦） | 真实值落在预测范围里 |
+### 1. How accurate is it?
+
+For the whole of 2019, at 8:00 every morning, forecast the 24 hours of the next day using only what was known at that moment:
+
+| Model | Mean error (MAPE) | Large errors (RMSE, MW) | Actuals inside the forecast range |
 |---|---|---|---|
-| 基准：和上周同一时间一样 | 4.13% | 23.1 | 79.0% |
-| Ridge 线性回归 | 2.50% | 11.3 | 79.5% |
-| **LightGBM** | **2.14%** | **9.5** | **79.2%**（目标 80%） |
-| LightGBM + 完全准确的天气（只是实验） | 1.61% | 7.3 | 79.1% |
+| Baseline: same hour last week | 4.13% | 23.1 | 79.0% |
+| Ridge linear regression | 2.50% | 11.3 | 79.5% |
+| **LightGBM** | **2.14%** | **9.5** | **79.2%** (target 80%) |
+| LightGBM + perfect weather (experiment only) | 1.61% | 7.3 | 79.1% |
 
-![一周的预测](figures/fig2_week.png)
+![One week of forecasts](figures/fig2_week.png)
 
-最后一行说明：下一步最值得做的不是换更复杂的模型，而是接入天气预报。
+*One week in June 2019: the band is the 80% range, blue is the forecast, black is actual use. Chart labels are in Chinese.*
 
-### 2. 怎么发现模型不准了
+The last row of the table shows that the most useful next step is not a more complex model. It is adding a weather forecast.
 
-用封城当作真实的考题，比较了 5 种监控方法。好的方法应该很快发现封城，平时又不乱报警：
+### 2. How to notice that the model is off
 
-![监控方法比较](figures/fig4_detectors.png)
+I used the lockdown as a real exam and compared 5 monitoring methods. A good method should find the lockdown quickly and should not raise false alarms in normal times:
 
-最后选了 CUSUM：把每天的偏差加起来，偶尔偏高、偶尔偏低会抵消，一直往一个方向偏就会报警。很多教程推荐监控输入数据的分布（PSI 超过 0.25 就报警），但用电量本来就随季节变化，照着做 440 天里会误报 200 天。
+![Comparison of monitoring methods](figures/fig4_detectors.png)
 
-### 3. 报警之后怎么办
+*Left: days with a false alarm in the 440 days before the lockdown. Right: days needed to detect the lockdown. Rows from the top: CUSUM, mean error of the last 7 days, PSI of load, KS of load, PSI of temperature (never detected), PSI of load with a fixed threshold of 0.25.*
 
-从 2020 年 1 月 1 日开始，一天一天运行到 2022 年 8 月 30 日，好像真的上线了一样。每一行都在上一行的基础上多做一件事：
+I chose CUSUM. It adds up each day's deviation: a high day and a low day cancel out, but a steady drift in one direction raises an alarm. Many tutorials suggest monitoring the distribution of the input data (alarm when PSI goes above 0.25). Electricity use changes with the seasons anyway, so that rule raises false alarms on 200 of the 440 days.
+
+### 3. What to do after an alarm
+
+Starting on 1 January 2020, the system runs day by day until 30 August 2022, as if it were really live. Each row does one more thing than the row above it (the last row is a baseline):
 
 <!-- simulation:开始 -->
-| 维护方式 | 封城 6 周的误差 | 32 个月的误差 | 真实值落在预测范围里 | 训练次数 |
+| Maintenance approach | Error, 6 weeks of lockdown | Error, 32 months | Actuals inside the forecast range | Trainings |
 |---|---|---|---|---|
-| 上线后不管 | 5.04% | 2.27% | 71.9% | 1 |
-| 每月定期重训 | 4.87% | 2.21% | 79.4% | 32 |
-| ＋ 报警后马上重训 | 4.88% | 2.21% | 79.7% | 35 |
-| ＋ 自动打开应急修正 | 4.08% | 2.21% | 79.6% | 35 |
-| ＋ 由人决定要不要修正 | 4.08% | 2.17% | 80.0% | 35 |
-| 上周同一时间（基准） | 5.35% | 3.65% | — | — |
+| Deploy and leave it | 5.04% | 2.27% | 71.9% | 1 |
+| Retrain every month | 4.87% | 2.21% | 79.4% | 32 |
+| + Retrain right after an alarm | 4.88% | 2.21% | 79.7% | 35 |
+| + Turn on the emergency correction automatically | 4.08% | 2.21% | 79.6% | 35 |
+| + Let a person decide on the correction | 4.08% | 2.17% | 80.0% | 35 |
+| Same hour last week (baseline) | 5.35% | 3.65% | — | — |
 <!-- simulation:结束 -->
 
-应急修正很简单：看最近 7 天，实际用电一共是预测的几倍，明天的预测也乘上这个数。
+The emergency correction is simple: look at the last 7 days, work out how many times the forecast the actual use was, and multiply tomorrow's forecast by that number.
 
-![封城期间的误差](figures/fig3_lockdown.png)
+![Error during the lockdown](figures/fig3_lockdown.png)
 
-从这张表学到的事：
+*Mean error of the last 7 days around the lockdown of 16 March. Grey: deploy and leave it. Orange: retrain every month. Blue: retrain every month, plus the correction turned on by a person.*
 
-- **定期重训，主要是让预测范围保持可靠**（72% → 79%），平均误差只小了一点。
-- **报警后马上重训没有用。** 报警时，封城后的数据只有两天，和前面五年的数据放在一起，模型学不到新的规律。
-- **应急修正在封城时有用，平时反而有害。** 32 个月里自动打开了 5 次，只有封城那次变准（5.31% → 4.05%），另外 4 次都变差。例如 2022 年 4 月突然降温，天气几天就恢复了，修正还停在上周（1.55% → 2.95%）。
-- **所以让人来决定。** 报警只能说明「不对劲」，不知道原因。看板提醒人想一想：是会持续很久的变化，还是几天就过去的天气？打开以后不用记着关，模型恢复后会自动关闭。最后一行假设人只在封城期间打开。
+What the table shows:
 
-![看板：明天的预测](docs/images/forecast.png)
+- **Regular retraining mainly keeps the forecast range reliable** (72% → 79%). The mean error drops only a little.
+- **Retraining right after an alarm does not help.** At the time of the alarm there are only two days of lockdown data. Mixed with five years of earlier data, the model cannot learn the new pattern.
+- **The emergency correction helps in a lockdown but hurts in normal times.** In 32 months it turned on automatically 5 times. Only the lockdown case got better (5.31% → 4.05%); the other 4 got worse. For example, after a sudden cold spell in April 2022 the weather recovered within days, but the correction was still based on the week before (1.55% → 2.95%).
+- **So let a person decide.** An alarm only says that something is wrong, not why. The dashboard asks the person to think: is this a change that will last, or weather that will pass in a few days? There is no need to remember to turn the correction off; it switches off by itself once the model has recovered. The last row assumes a person turns it on only during the lockdown.
 
-## 架构
+![Dashboard: tomorrow's forecast](docs/images/forecast.png)
+
+*Tomorrow's forecast with its 80% range. The interface is in Chinese.*
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph 每天早上 8 点
-    A[检查数据] --> B[给昨天的预测打分] --> C{"CUSUM<br/>一直偏？"}
-    C -->|报警或每月 1 号| D[重新训练] --> E{"考试<br/>不比旧模型差？"}
-    C -->|正常| G[预测明天]
-    E -->|通过| F[换成新模型] --> G
-    E -->|没通过| G
+  subgraph daily["Every morning at 8:00"]
+    A[Check data] --> B[Score yesterday's forecast] --> C{"CUSUM<br/>drifting?"}
+    C -->|alarm or 1st of month| D[Retrain] --> E{"Exam<br/>no worse than old model?"}
+    C -->|normal| G[Forecast tomorrow]
+    E -->|pass| F[Switch to new model] --> G
+    E -->|fail| G
   end
-  F --> M[(MLflow<br/>模型版本)]
-  G --> S[(SQLite<br/>预测、误差、事件)]
-  M --> P[FastAPI 接口]
-  S --> P & W[Streamlit 看板]
-  P --> R[Prometheus 指标]
-  W -.->|人决定要不要打开应急修正| S
+  F --> M[(MLflow<br/>model versions)]
+  G --> S[(SQLite<br/>forecasts, errors, events)]
+  M --> P[FastAPI service]
+  S --> P & W[Streamlit dashboard]
+  P --> R[Prometheus metrics]
+  W -.->|a person decides on the emergency correction| S
 ```
 
-| 部分 | 文件 |
+| Part | Files |
 |---|---|
-| 数据清洗、特征 | `forecast/data.py`、`features.py` |
-| 三种模型、滚动回测 | `forecast/models.py`、`backtest.py` |
-| 每天的流程 | `forecast/pipeline.py` |
-| 监控方法、方法比较 | `forecast/monitor.py`、`experiments.py` |
-| 模型登记和回滚 | `forecast/registry.py` |
-| 32 个月的模拟 | `forecast/simulate.py` |
-| 接口、看板 | `forecast/api.py`、`dashboard/app.py` |
-| 部署 | `Dockerfile`、`docker-compose.yml`、`deploy/k8s/` |
+| Data cleaning, features | `forecast/data.py`, `features.py` |
+| Three models, rolling backtest | `forecast/models.py`, `backtest.py` |
+| The daily routine | `forecast/pipeline.py` |
+| Monitoring methods and their comparison | `forecast/monitor.py`, `experiments.py` |
+| Model registry and rollback | `forecast/registry.py` |
+| The 32-month simulation | `forecast/simulate.py` |
+| API and dashboard | `forecast/api.py`, `dashboard/app.py` |
+| Deployment | `Dockerfile`, `docker-compose.yml`, `deploy/k8s/` |
 
-## 几个关键决定
+## Key decisions
 
-**不偷看未来。** 早上 8 点预测明天下午 3 点时，今天下午 3 点还没有发生，不能用。有一个测试专门检查这件事：把 8 点以后的数据全部改成离谱的数，特征不能有任何变化。
+**No peeking into the future.** At 8:00, when forecasting 15:00 tomorrow, 15:00 today has not happened yet, so it cannot be used. A test checks this: it changes all data after 8:00 to absurd values, and the features must not change at all.
 
-**预测一个范围，不只是一个数。** 「明天 11 点用 396 兆瓦，八成把握在 388 到 410 之间」比一个数更有用。模型对自己太自信，直接训练出来的范围偏窄：说是八成把握，2019 年其实只有 62.9% 的真实值落在里面。所以留出最近 8 周看真实误差，再把范围放宽（保形校准），变成 79.2%。
+**Forecast a range, not just one number.** "396 MW at 11:00 tomorrow, 80% sure it will be between 388 and 410" is more useful than a single number. The model is too confident about itself and its raw range is too narrow: it claimed 80%, but in 2019 only 62.9% of actual values fell inside. So the range is widened using the real errors of the last 8 weeks (conformal calibration), which gives 79.2%.
 
-**新模型要先考试。** 新模型在最近 8 周的误差超过旧模型的 1.05 倍，就不上线。2020 年 2 月 1 日训练的模型就没有通过。
+**A new model must pass an exam first.** If its error on the last 8 weeks is more than 1.05 times that of the old model, it does not go live. The model trained on 1 February 2020 failed.
 
-**数据有问题时不训练。** 用错误的数据训练，模型会学坏。例如有人把单位从兆瓦换成千瓦，流程会记录下来，继续用旧模型。
+**No training on bad data.** A model trained on wrong data learns wrong things. For example, if someone changes the unit from MW to kW, the routine records it and keeps using the old model.
 
-**每个线程用自己的数据库连接。** 压测发现，几千个请求里会有几个失败，原因是所有请求共用一个 SQLite 连接。改完以后加了一个测试，专门检查很多请求同时进来的情况。
+**Each thread has its own database connection.** A load test found a few failures among thousands of requests, because all requests shared one SQLite connection. After the fix I added a test with many requests arriving at once.
 
-**同一天可以放心地运行两次。** 定时任务失败会自动重试，所以每一步都按日期覆盖，不会重复累加。测试发现过一个错误：CUSUM 的累积值在重试时加了两次，已经改成从前一天的记录接着算。
+**Running twice on the same day is safe.** A failed scheduled job is retried automatically, so every step overwrites by date and never adds twice. Testing found one bug: the CUSUM total was added twice on a retry. It now continues from the previous day's record.
 
-**换模型不用重新部署。** 接口每 30 秒检查一次 MLflow 里的 champion 指向哪一版，有新的就换上。出问题时，一条命令指回旧版本。
+**Changing the model needs no redeployment.** Every 30 seconds the API checks which version MLflow's `champion` points to and loads a new one. If something goes wrong, one command points it back to the old version.
 
-## 数据里的坑
+## Traps in the data
 
-- 文件里没有写时区。早高峰在冬天和夏天差 1 小时，对照上班时间，应该是 UTC，和 darts 的说明一致。如果当作瑞士时间，冬天会全部错 1 小时，夏天错 2 小时。
-- 2017 年 12 月 31 日整天的数据是错的。用前后几周同一时间的中位数找出来，变成空值，不猜一个数填进去。
-- 1 月 2 日不是法定假日。但它是工作日的时候，用电量比后面三周的同一天低 17% 到 21%，所以当作假日处理。
-- 换夏令时的那天，一天有 23 或 25 个小时。直接减 24 小时会差 1 小时，所以按当地的钟表时间推算。
+- The file does not state a time zone. The morning peak moves by 1 hour between winter and summer, and compared with working hours the times should be UTC, which matches the darts documentation. Reading them as Swiss time would be wrong by 1 hour all winter and 2 hours in summer.
+- The whole of 31 December 2017 is wrong. I found it by comparing with the median of the same hour in the weeks around it, and set it to missing instead of guessing a number.
+- 2 January is not a public holiday. But when it falls on a working day, use is 17% to 21% lower than on the same weekday in the next three weeks, so it is treated as a holiday.
+- On the days the clocks change, a day has 23 or 25 hours. Subtracting 24 hours would be off by 1 hour, so local clock time is used.
 
-## 运行
+## Run it
 
-需要 Python 3.12。
+You need Python 3.12.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m forecast.simulate --demo          # 模拟 2020 年上半年，约 2 分钟
-streamlit run dashboard/app.py              # 看板 http://localhost:8501
-uvicorn forecast.api:app                    # 接口 http://localhost:8000/docs
+python -m forecast.simulate --demo          # simulate the first half of 2020, about 2 minutes
+streamlit run dashboard/app.py              # dashboard at http://localhost:8501
+uvicorn forecast.api:app                    # API at http://localhost:8000/docs
 ```
 
-也可以用 Docker：`docker compose up --build`，另外会打开 MLflow（http://localhost:5001）。
+Or with Docker: `docker compose up --build`, which also starts MLflow (http://localhost:5001).
 
-常用命令：
+Common commands:
 
 ```bash
-python -m forecast.pipeline --next          # 往前走一天
-python -m forecast.pipeline --correct on    # 打开应急修正
-python -m forecast.registry                 # 列出所有模型版本
-python -m forecast.registry --use 3         # 换回第 3 版
+python -m forecast.pipeline --next          # move forward one day
+python -m forecast.pipeline --correct on    # turn on the emergency correction
+python -m forecast.registry                 # list all model versions
+python -m forecast.registry --use 3         # go back to version 3
 
-python -m forecast.backtest                 # 重新算第 1 部分的结果，约 6 分钟
-python -m forecast.experiments              # 第 2 部分，约 6 分钟
-python -m forecast.simulate                 # 第 3 部分，约 10 分钟
+python -m forecast.backtest                 # recompute part 1, about 6 minutes
+python -m forecast.experiments              # part 2, about 6 minutes
+python -m forecast.simulate                 # part 3, about 10 minutes
 ```
 
-数据已经放在 `data/hourly.parquet`（1.3 MB）。想从原始文件重新生成，运行 `python -m forecast.data`。
+The data is included in `data/hourly.parquet` (1.3 MB). To rebuild it from the original files, run `python -m forecast.data`.
 
-## 测试
+## Tests
 
 ```bash
 pytest
 ```
 
-36 个测试。除了代码对不对，还检查模型准不准：2019 年春天的误差必须小于 2.4%，并且比基准低三成以上。有人改坏了特征，这里会发现。
+36 tests. They check that the code is correct and also that the model is accurate: the error for spring 2019 must be below 2.4% and at least 30% lower than the baseline. If someone breaks a feature, these tests notice.
 
-## 部署到 Kubernetes
+## Deploy to Kubernetes
 
 ```bash
 kubectl apply -k deploy/k8s
 ```
 
-- 接口有 2 个副本，请求多了自动增加到 6 个
-- `/ready` 检查有没有模型。第一批模型训练好之前，集群不会把请求发过来
-- 定时任务每天早上 8 点（瑞士时间）运行
-- 更新时不中断服务。实际测过：每秒 20 个请求时更新，一开始 1501 个请求失败 12 个，让旧容器等 5 秒再关以后，1 个也不失败
+- The API has 2 replicas and scales up to 6 when there are many requests
+- `/ready` checks that a model exists. Until the first models are trained, the cluster sends no requests
+- A scheduled job runs every morning at 8:00 (Swiss time)
+- Updates cause no downtime. Measured: when updating under 20 requests per second, 12 of 1,501 requests failed at first; after making the old container wait 5 seconds before shutting down, none failed
 
-GitHub Actions 会在临时的 Kubernetes 上真的部署一遍，再请求一次预测。
+GitHub Actions really deploys everything to a temporary Kubernetes cluster and requests one forecast.
 
-## 局限
+## Limitations
 
-- 没有天气预报。热浪和突然降温的那几天，误差会变大。
-- 预测记录放在 SQLite 里，所有容器要在同一台机器上。要用多台机器时，换成 Postgres，模型文件放到 S3。
-- 封城只有一次。「CUSUM 两天发现」是真实结果，但不能保证下一次也这么快。
-- 用的是历史数据，每运行一次就往前走一天，不是实时数据。
+- There is no weather forecast. Errors are larger during heat waves and sudden cold days.
+- Forecast records live in SQLite, so all containers must run on one machine. For several machines, switch to Postgres and keep model files in S3.
+- There was only one lockdown. "CUSUM found it in two days" is a real result, but it does not promise the next case will be as fast.
+- The data is historical; each run moves forward one day. It is not live data.
 
-## 数据来源
+## Data source
 
-[Open Data Zürich](https://data.stadt-zuerich.ch/) 的用电量和天气，由 [darts](https://github.com/unit8co/darts) 项目整理。
+Electricity use and weather from [Open Data Zürich](https://data.stadt-zuerich.ch/), prepared by the [darts](https://github.com/unit8co/darts) project.

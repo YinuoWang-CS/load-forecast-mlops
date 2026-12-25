@@ -33,7 +33,7 @@ class Pipeline:
     def __init__(self, store: Store, history: pd.DataFrame | None = None, monthly=True, on_alarm=True, approve=None, use_registry=True, make=BoostedTrees, features=None):
         """monthly：每月 1 号定期重训。on_alarm：报警后也重训。两个都关掉 = 上线后再也不管。
 
-        approve(日期)：报警后要不要马上打开应急修正。默认不打开，等人来决定，原因见 README「报警之后」。
+        approve(日期)：报警后要不要马上打开应急修正。默认不打开，等人来决定，原因见 README.zh-CN.md「报警之后」。
         features：提前算好的特征，模拟很多天时用，速度快很多（测试证明过，和一天一天算的结果一样）。
         """
         self.store, self.monthly, self.on_alarm, self.make = store, monthly, on_alarm, make

@@ -83,14 +83,21 @@ def compare() -> None:
 
 
 def fill_readme(table: dict) -> None:
-    """把结果填进 README 的表格，不用手抄数字。"""
-    lines = ["| 维护方式 | 封城 6 周的误差 | 32 个月的误差 | 真实值落在预测范围里 | 训练次数 |", "|---|---|---|---|---|"]
-    for name, row in table.items():
-        lockdown = next(v for k, v in row.items() if k.startswith("封城（"))
-        lines.append(f"| {name} | {lockdown:.2f}% | {row['全部']:.2f}% | " + (f"{row['覆盖率']}%" if row["覆盖率"] else "—") + f" | {row['训练次数'] or '—'} |")
-    path = ROOT / "README.md"
-    text = path.read_text(encoding="utf-8")
-    path.write_text(re.sub(r"(<!-- simulation:开始 -->\n).*?(<!-- simulation:结束 -->)", lambda m: m[1] + "\n".join(lines) + "\n" + m[2], text, flags=re.S), encoding="utf-8")
+    """把结果填进两份 README 的表格（英文和中文），不用手抄数字。"""
+    english = {"上线后不管": "Deploy and leave it", "每月定期重训": "Retrain every month", "＋ 报警后马上重训": "+ Retrain right after an alarm",
+               "＋ 自动打开应急修正": "+ Turn on the emergency correction automatically", "＋ 由人决定要不要修正": "+ Let a person decide on the correction",
+               "上周同一时间（基准）": "Same hour last week (baseline)"}
+    headers = {"README.md": ["Maintenance approach", "Error, 6 weeks of lockdown", "Error, 32 months", "Actuals inside the forecast range", "Trainings"],
+               "README.zh-CN.md": ["维护方式", "封城 6 周的误差", "32 个月的误差", "真实值落在预测范围里", "训练次数"]}
+    for file, header in headers.items():
+        lines = ["| " + " | ".join(header) + " |", "|---|---|---|---|---|"]
+        for name, row in table.items():
+            lockdown = next(v for k, v in row.items() if k.startswith("封城（"))
+            label = english[name] if file == "README.md" else name
+            lines.append(f"| {label} | {lockdown:.2f}% | {row['全部']:.2f}% | " + (f"{row['覆盖率']}%" if row["覆盖率"] else "—") + f" | {row['训练次数'] or '—'} |")
+        path = ROOT / file
+        text = path.read_text(encoding="utf-8")
+        path.write_text(re.sub(r"(<!-- simulation:开始 -->\n).*?(<!-- simulation:结束 -->)", lambda m: m[1] + "\n".join(lines) + "\n" + m[2], text, flags=re.S), encoding="utf-8")
 
 
 def episodes(daily: dict[str, pd.DataFrame], log: pd.DataFrame) -> list[dict]:
