@@ -8,6 +8,13 @@ spec:
     metadata: { labels: { app: dashboard } }
     spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      # 等 prepare 把数据准备好再启动。prepare 会先清空 /store，提前启动的话，打开的是马上要被删掉的数据库，以后一直读不到新模型
+      initContainers:
+        - name: wait-for-data
+          image: load-forecast
+          command: ["sh", "-c", "until [ -f /store/prepared ]; do echo 等数据准备好; sleep 2; done"]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: store, mountPath: /store }]
       containers:
         - name: dashboard
           image: load-forecast

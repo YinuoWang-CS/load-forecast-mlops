@@ -1,4 +1,5 @@
-# 第一次部署时运行一次：模拟 2020 年上半年，生成预测记录和第一批模型。已经有数据就什么都不做
+# 第一次部署时运行一次：模拟 2020 年上半年，生成预测记录和第一批模型。已经准备好了就什么都不做
+# 全部做完才写 /store/prepared 这个标记。中间失败会自动重来，接口和看板看到标记才启动
 apiVersion: batch/v1
 kind: Job
 metadata: { name: prepare }
@@ -11,7 +12,7 @@ spec:
       containers:
         - name: prepare
           image: load-forecast
-          command: ["sh", "-c", "[ -f /store/ops.db ] || python -m forecast.simulate --demo"]
+          command: ["sh", "-c", "[ -f /store/prepared ] || (python -m forecast.simulate --demo && touch /store/prepared)"]
           resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 2Gi } }
           volumeMounts: [{ name: store, mountPath: /store }]
       volumes: [{ name: store, persistentVolumeClaim: { claimName: store } }]
